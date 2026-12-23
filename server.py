@@ -18,12 +18,15 @@ One FastMCP streamable-HTTP app on :8080, two planes dispatched by Host header:
       an empty volume is restored from it. Image files are never committed, so
       they are not restored either -- redeploy them from their source.
 
-Auth (Claude -> control plane): static bearer MCP_TOKEN. /healthz is open.
+Auth (Claude -> control plane): static bearer MCP_TOKEN, plus any extra tokens
+in MCP_TOKENS (comma-separated, one per client so each can be revoked on its
+own). /healthz is open.
 Sites persist on a volume at SITES_DIR (default /data/sites).
 """
 
 import base64
 import hashlib
+import hmac
 import json
 import logging
 import mimetypes
@@ -52,6 +55,26 @@ from starlette.background import BackgroundTask
 from starlette.routing import Route
 
 MCP_TOKEN = os.environ.get("MCP_TOKEN", "")
+# Accepted bearer tokens: MCP_TOKEN plus any in MCP_TOKENS (comma-separated).
+# None set = auth disabled (don't run that way).
+MCP_TOKENS = [
+    t
+    for t in [MCP_TOKEN.strip()]
+    + [x.strip() for x in os.environ.get("MCP_TOKENS", "").split(",")]
+    if t
+]
+
+
+def _token_ok(header: str) -> bool:
+    if not MCP_TOKENS:
+        return True
+    if not header.startswith("Bearer "):
+        return False
+    got = header[len("Bearer "):].encode()
+    ok = False
+    for t in MCP_TOKENS:  # check all, constant-time each
+        ok |= hmac.compare_digest(got, t.encode())
+    return ok
 PORT = int(os.environ.get("PORT", "8080"))
 SITES_DIR = Path(os.environ.get("SITES_DIR", "/data/sites"))
 # Serve zone(s): each site is hosted at https://<name>.<serve-host>/. SERVE_HOST
@@ -664,7 +687,7 @@ class Gate(BaseHTTPMiddleware):
             # ends with .white.fm when white.fm is in SERVE_HOST), so exempt it.
             if host != MCP_HOST and _is_serve_host(host):
                 return PlainTextResponse("not found", status_code=404)
-            if MCP_TOKEN and request.headers.get("authorization", "") != f"Bearer {MCP_TOKEN}":
+            if not _token_ok(request.headers.get("authorization", "")):
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
             return await call_next(request)
         if host == MCP_HOST:  # keep the control-plane host free of served content

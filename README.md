@@ -60,6 +60,7 @@ redeploy the site from its source to bring them back.
 | Var | Default | Notes |
 |-----|---------|-------|
 | `MCP_TOKEN` | _(empty)_ | Bearer token for the control plane. Empty = auth disabled (don't run that way). |
+| `MCP_TOKENS` | _(empty)_ | Extra accepted bearer tokens, comma-separated (one per client, so each can be revoked alone). Empty with `MCP_TOKEN` also empty = auth disabled. |
 | `PORT` | `8080` | |
 | `SITES_DIR` | `/data/sites` | Persistent storage root. |
 | `SERVE_HOST` | `pages.internal.white.fm` | Content host (Host header → serving plane). |
